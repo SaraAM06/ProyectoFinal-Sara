@@ -176,22 +176,20 @@ El proyecto exporta los datos a CSV porque Power BI Desktop no consume directame
 
 # 7. Ejecución del proyecto
 
-Con los servicios Docker iniciados, la ejecución inicial indicada en el README es:
+Con los servicios Docker iniciados, la ejecución inicial es:
 
 ```bash
 docker compose exec jupyter python /app/src/pipeline.py --reset --generate
 docker compose logs -f pipeline
 ```
 
-El parámetro `--reset` elimina los directorios de checkpoints y lakehouse para iniciar el procesamiento desde cero. `--generate` crea los ficheros JSON sintéticos. Después se ejecuta el pipeline completo. Para probar la detección de nuevos ficheros, el README propone copiar un JSON nuevo a `data/landing`; el watcher detectará el cambio y volverá a lanzar el proceso.
+El parámetro `--reset` elimina los directorios de checkpoints y lakehouse para iniciar el procesamiento desde cero. `--generate` crea los ficheros JSON sintéticos. Después se ejecuta el pipeline completo. Para probar la detección de nuevos ficheros, puedes copiar un JSON nuevo a `data/landing`; el watcher detectará el cambio y volverá a lanzar el proceso.
 
 Para detener los contenedores:
 
 ```bash
 docker compose down
 ```
-
-Si se desea borrar también los datos generados, el README incluye la eliminación de `data/lakehouse`, `data/checkpoints` y `data/export`. Esta operación es destructiva y debe realizarse solo cuando se quiera reiniciar completamente el ejercicio.
 
 # 8. Evidencias del desarrollo
 
