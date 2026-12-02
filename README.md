@@ -13,10 +13,10 @@ docker compose logs -f pipeline          # el watcher queda esperando ficheros
 
 ## Ejecutar la práctica
 ```bash
-# 1) Generar los JSON sucios y lanzar el pipeline completo una vez
+# Generar los JSON sucios y lanzar el pipeline completo una vez
 docker compose exec jupyter python /app/src/pipeline.py --reset --generate
 
-# 2) Simular "file arrival": suelta un fichero nuevo en data/landing/ (el watcher lo detecta solo)
+# Simular "file arrival": suelta un fichero nuevo en data/landing/ (el watcher lo detecta solo)
 cp data/landing/raw_orders_shipments.json data/landing/raw_orders_shipments_2.json
 ```
 
