@@ -199,60 +199,60 @@ Las siguientes capturas proceden de la carpeta `evidencias/` del repositorio. Se
 
 ## 8.1. Configuración del entorno Docker y Spark
 
-![Estado de los servicios Docker Compose](evidencias/00_cluster_docker_compose_ps.png)
+![Estado de los servicios Docker Compose](../evidencias/00_cluster_docker_compose_ps.png)
 
 *Evidencia: estado de los servicios del entorno Docker Compose.*
 
-![Spark Master y dos Workers](evidencias/00_spark_master_2_workers.png)
+![Spark Master y dos Workers](../evidencias/00_spark_master_2_workers.png)
 
 *Evidencia: interfaz del Spark Master con los dos Workers registrados.*
 
-![Interfaz de la aplicación Spark](evidencias/02_spark_ui_aplicacion.png)
+![Interfaz de la aplicación Spark](../evidencias/02_spark_ui_aplicacion.png)
 
 *Evidencia: interfaz de la aplicación Spark y sus tareas ejecutadas.*
 
 ## 8.2. Ejecución e ingesta
 
-![Logs del pipeline](evidencias/01_pipeline_logs_tareas_ok.png)
+![Logs del pipeline](../evidencias/01_pipeline_logs_tareas_ok.png)
 
 *Evidencia: registros de ejecución donde se observan las fases del pipeline.*
 
-![Logs de Bronze Streaming](evidencias/03_bronze_streaming_logs.png)
+![Logs de Bronze Streaming](../evidencias/03_bronze_streaming_logs.png)
 
 *Evidencia: salida de los registros asociados a la ingesta Bronze.*
 
 ## 8.3. Almacenamiento y consultas
 
-![Tablas Delta del Lakehouse](evidencias/04_lakehouse_tablas_delta.png)
+![Tablas Delta del Lakehouse](../evidencias/04_lakehouse_tablas_delta.png)
 
 *Evidencia: estructura del lakehouse con las tablas Bronze, Silver y Gold.*
 
-![Consulta SQL de ventas](evidencias/05_consultas_sql_negocio_1.png)
+![Consulta SQL de ventas](../evidencias/05_consultas_sql_negocio_1.png)
 
 *Evidencia: resultado de la consulta de facturación por ciudad y categoría.*
 
-![Consulta SQL de logística](evidencias/05_consultas_sql_negocio_2.png)
+![Consulta SQL de logística](../evidencias/05_consultas_sql_negocio_2.png)
 
 *Evidencia: resultado de la consulta de SLA por transportista.*
 
-![Consulta SQL de clientes](evidencias/05_consultas_sql_negocio_3.png)
+![Consulta SQL de clientes](../evidencias/05_consultas_sql_negocio_3.png)
 
 *Evidencia: resultado del análisis de clientes por segmento RFM y LTV.*
 
-![Consulta SQL de calidad](evidencias/05_consultas_sql_negocio_4.png)
+![Consulta SQL de calidad](../evidencias/05_consultas_sql_negocio_4.png)
 
 *Evidencia: comparación del volumen de registros entre Bronze y Silver.*
 
 ## 8.4. Dashboard en Power BI
 
-![Dashboard Comercial y Ventas](evidencias/06_dashboard_power_bi_1.png)
+![Dashboard Comercial y Ventas](../evidencias/06_dashboard_power_bi_1.png)
 
 *Evidencia: página Comercial / Ventas del informe Power BI.*
 
-![Dashboard Operaciones y SLA Logístico](evidencias/06_dashboard_power_bi_2.png)
+![Dashboard Operaciones y SLA Logístico](../evidencias/06_dashboard_power_bi_2.png)
 
 *Evidencia: página Operaciones / SLA Logístico del informe Power BI.*
 
-![Dashboard Fidelización y RFM](evidencias/06_dashboard_power_bi_3.png)
+![Dashboard Fidelización y RFM](../evidencias/06_dashboard_power_bi_3.png)
 
 *Evidencia: página Fidelización / Segmentación RFM del informe Power BI.*
