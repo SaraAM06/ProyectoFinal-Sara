@@ -1,4 +1,4 @@
-# Iberian Medallion en un clúster Spark local (Docker)
+# Implementación de una Arquitectura Medallón Sobre un Clúster Spark Local (Docker)
 
 Autor/a: Sara Antón Madero
 
