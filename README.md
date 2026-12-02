@@ -1,7 +1,6 @@
 # Iberian Medallion en un clúster Spark local (Docker)
 
-Misma práctica (Bronze → Silver → Gold con Structured Streaming + Delta Lake), pero sobre un
-clúster Spark standalone: 1 master + 2 workers + JupyterLab + un "watcher" que sustituye al Job File Arrival.
+Autor/a: Sara Antón Madero
 
 ## Requisitos
 Docker Desktop (o Docker Engine + Compose v2) con ~5 GB de RAM asignados.
