@@ -3,10 +3,10 @@ import os
 from pyspark.sql import SparkSession
 
 DATA = os.getenv("DATA_DIR", "/data")
-LANDING = f"{DATA}/landing"          
-CHECKPOINTS = f"{DATA}/checkpoints"  
-LAKE = f"{DATA}/lakehouse"          
-EXPORT = f"{DATA}/export"           
+LANDING = f"{DATA}/landing"          # antes: /Volumes/workspace/iberian_logistics_db/landing
+CHECKPOINTS = f"{DATA}/checkpoints"  # antes: /Volumes/.../checkpoints
+LAKE = f"{DATA}/lakehouse"           # antes: Unity Catalog workspace.iberian_logistics_db
+EXPORT = f"{DATA}/export"            # para Power BI Desktop
 
 
 def get_spark(app_name: str = "iberian_medallion") -> SparkSession:
@@ -21,6 +21,7 @@ def get_spark(app_name: str = "iberian_medallion") -> SparkSession:
         .config("spark.ui.port", os.getenv("SPARK_UI_PORT", "4040"))
         # Que cada aplicación no acapare todo el clúster
         .config("spark.cores.max", "2")
+        .config("spark.executor.cores", "1")   # 2 cores en total => 2 executors (uno por worker)
         .config("spark.executor.memory", "512m")
         .config("spark.sql.shuffle.partitions", "8")
         .getOrCreate()
