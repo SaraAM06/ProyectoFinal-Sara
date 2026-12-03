@@ -34,6 +34,7 @@ Como resultado final se generan tres conjuntos de datos de análisis (*datamarts
 | Docker y Docker Compose | Crear y coordinar los contenedores que forman el entorno distribuido. | Compose v2 |
 | Apache Spark | Procesamiento distribuido de los ficheros y transformaciones. | Spark Standalone; PySpark 3.5.3 |
 | Python | Lenguaje utilizado para implementar el pipeline y sus fases. | Python 3.11 |
+| Scala | Capa Silver del notebook con `Dataset[T]` fuertemente tipados, ejecutada con `spark-shell` contra el mismo clúster. | Scala 2.12 (incluido en Spark 3.5.3) |
 | Delta Lake | Guardar las capas de datos en formato Delta, con su registro de transacciones. | delta-spark 3.2.1 |
 | OpenJDK | Entorno Java necesario para ejecutar Spark. | OpenJDK 17 |
 | JupyterLab | Entorno interactivo para trabajar y probar código y notebooks. | Incluido en la imagen Docker |
@@ -58,13 +59,14 @@ El flujo general de los datos es el siguiente:
 
 - `Dockerfile`: define la imagen común que utilizan los contenedores.
 - `docker-compose.yml`: describe los servicios, puertos, variables y volúmenes del entorno.
-- `src/`: contiene los módulos Python de generación, ingesta, auditoría, transformación, consultas y orquestación.
+- `src/`: contiene los módulos Python de generación, ingesta, auditoría, transformación, consultas y orquestación, además de `notebook_helpers.py` (utilidades del notebook: `display()`, las celdas `%%sql` y `%%scala` y `register_table()`).
 - `data/landing/`: almacena los ficheros JSON de entrada.
 - `data/checkpoints/`: guarda el estado de Structured Streaming para controlar qué ficheros ya se han procesado.
 - `data/lakehouse/`: contiene las tablas Delta de las capas Bronze, Silver y Gold.
 - `data/export/`: contiene los CSV preparados para Power BI.
 - `evidencias/`: contiene las capturas de pantalla utilizadas para demostrar la ejecución y los resultados.
-- `notebooks/`: incluye un notebook de caso práctico relacionado con la arquitectura Medallion.
+- `notebooks/`: contiene `Caso_Practico_Medallion_Polyglot.ipynb`, el notebook del caso práctico (plantilla del profesor adaptada al clúster Docker), ejecutado en JupyterLab con sus salidas guardadas.
+- `docs/`: esta memoria y la presentación del proyecto.
 - `powerbi/`: contiene el informe de Power BI en formato PBIX.
 
 # 4. Configuración del entorno Docker
@@ -83,7 +85,7 @@ La configuración se realiza mediante dos archivos: `Dockerfile` y `docker-compo
 
 ## 4.2. Recursos y comunicación
 
-Cada Worker está configurado con 2 núcleos y 1500 MB de memoria. El código de Spark limita cada aplicación a un máximo de 2 cores y configura 512 MB para el executor y 8 particiones de shuffle. El Master escucha en el puerto 7077 y los servicios se comunican entre sí usando los nombres de servicio de Docker Compose.
+Cada Worker está configurado con 2 núcleos y 1500 MB de memoria. El código de Spark limita cada aplicación a un máximo de 2 cores (`spark.cores.max=2`), con 1 core por executor (`spark.executor.cores=1`), y configura 512 MB para el executor y 8 particiones de shuffle. Así, cada aplicación obtiene 2 executors, uno en cada Worker, y el clúster (4 cores en total) puede ejecutar a la vez dos aplicaciones, por ejemplo la sesión Python del notebook y su `spark-shell` de Scala. El Master escucha en el puerto 7077 y los servicios se comunican entre sí usando los nombres de servicio de Docker Compose.
 
 El volumen compartido `./data:/data` permite que todos los contenedores accedan a las mismas rutas. Además, se montan los directorios `src` y `notebooks` para que los cambios en el código y los notebooks estén disponibles dentro de los contenedores.
 
@@ -162,6 +164,20 @@ El módulo `src/queries.py` registra las tablas Delta como vistas temporales y e
 
 `src/pipeline.py` coordina las fases en el siguiente orden: Bronze, auditoría, Silver, Gold, optimización y consultas. También incluye un modo watcher que revisa periódicamente la carpeta landing. Cuando detecta cambios estables en los ficheros JSON, inicia de nuevo el pipeline. El servicio `pipeline` de Docker Compose arranca en este modo.
 
+## 5.9. Dos recorridos sobre el mismo clúster: pipeline y notebook
+
+El proyecto contiene dos formas de ejecutar la arquitectura Medallion sobre el mismo clúster. Comparten reglas de negocio y producen los mismos resultados (134 clientes y 609 pedidos en Silver), pero tienen objetivos distintos:
+
+| | Pipeline automatizado (`src/`) | Notebook del caso práctico (`notebooks/`) |
+|---|---|---|
+| Finalidad | Automatización: vigila la landing y se relanza al llegar ficheros | Entregable de la plantilla del profesor, con ejercicios y salidas |
+| Ingesta Bronze | Structured Streaming incremental con checkpoints | Carga por lotes (`spark.read` + `repartition(4)`), como pide la plantilla |
+| Capa Silver | PySpark (DataFrames), `src/silver.py` | **Scala `Dataset[T]`** con *case classes*, `object SilverRules extends Serializable` y `joinWith` |
+| Rutas de datos | `data/landing` y `data/lakehouse` | `data/polyglot` (separado para no activar el watcher) |
+| Tablas | Delta por ruta | Tablas Delta externas en la base `iberian_logistics_db` |
+
+El requisito de implementar Silver en Scala con tipado fuerte corresponde a la plantilla del caso práctico y se cumple en el notebook. El pipeline implementa la misma lógica en PySpark, y ambos dan el mismo resultado, por lo que se tratan como dos recorridos equivalentes. Las capturas de las consultas SQL de la sección 8.3 proceden del notebook.
+
 # 6. Resultados y explotación de los datos
 
 ## 6.1. Almacenamiento Delta
@@ -174,6 +190,89 @@ Las tres exportaciones CSV se importan en Power BI Desktop mediante **Obtener da
 
 El proyecto exporta los datos a CSV porque Power BI Desktop no consume directamente las tablas Delta almacenadas localmente en el volumen del proyecto.
 
+## 6.3. Verificación del clúster y paralelismo
+
+Al ejecutar el notebook, `sc.defaultParallelism` devolvió **2**. En Spark Standalone este valor es el total de cores asignados a la aplicación, no los del clúster. Cada Worker tiene 2 cores (4 en total), pero la aplicación está limitada a `spark.cores.max=2`, con `spark.executor.cores=1`. El resultado son **2 executors de 1 core, uno en cada Worker**. El límite es deliberado: deja libres los otros 2 cores para la segunda aplicación que necesita el notebook (el `spark-shell` de Scala) y para el watcher.
+
+Para comprobar el reparto del trabajo se distribuyeron 10.000 registros en 8 particiones de 1.250 registros. Cada tarea devolvió el nombre del contenedor donde se ejecutó:
+
+| Executor (contenedor) | IP | Particiones | Registros procesados |
+|---|---|---|---|
+| `f41298dfdf67` | 172.19.0.3 | 0, 3, 5 (3 particiones) | 3.750 |
+| `bb1b07abdae2` | 172.19.0.5 | 1, 2, 4, 6, 7 (5 particiones) | 6.250 |
+
+Los dos Workers procesaron datos, lo que confirma que el trabajo se ejecuta de forma distribuida. El reparto no es exactamente 4 + 4 porque Spark asigna tareas a medida que cada core queda libre. La interfaz de la aplicación (pestaña *Executors*) muestra el driver y los 2 executors:
+
+![Pestaña Executors de la Spark UI: driver y 2 executors](../evidencias/02b_spark_ui_executors.png)
+
+*Evidencia: pestaña Executors de la Spark UI (http://localhost:4040) durante la ejecución del notebook.*
+
+## 6.4. Calidad de los datos en Bronze
+
+La auditoría (`audit.py` y el ejercicio 2 del notebook) cuenta los problemas **por regla** sobre las filas de Bronze. Las reglas se solapan y los duplicados se cuentan también, por lo que los recuentos no se suman entre sí:
+
+| Tabla | Total | Clave nula | Fuera de rango / no válidos | Email sin `@` | Duplicados |
+|---|---:|---:|---|---:|---:|
+| `bronze_customers` | 167 | 5 (`customer_id`) | 18 con edad fuera de [18, 100] | 12 | 12 |
+| `bronze_orders_shipments` | 853 | 0 (`order_id`) y 52 (`customer_id`) | 53 con `quantity <= 0` y 42 con `unit_price <= 0` | n/a | 53 |
+
+Además, 26 filas (20 pedidos distintos) tenían `actual_delivery_days` nulo; se imputan con los días prometidos. Los 52 pedidos sin `customer_id` son 26 registros únicos más sus copias duplicadas.
+
+El paso a Silver descarta los registros aplicando las reglas **en orden** (cada fila se cuenta en el primer motivo que la excluye), de modo que los motivos sí suman el total descartado:
+
+| Tabla | Bronze | Silver | Descartadas | % descarte | Desglose secuencial |
+|---|---:|---:|---:|---:|---|
+| Clientes | 167 | 134 | 33 | 19,76 % | `customer_id` nulo (5) + edad fuera de [18, 100] (18) + duplicados (10) |
+| Pedidos | 853 | 609 | 244 | 28,60 % | `customer_id` nulo (52) + cantidad o precio no positivos (53) + duplicados (22) + pedidos de clientes no válidos o inexistentes (117) |
+
+La principal causa de descarte en pedidos es la **integridad referencial**: 117 de los 244 descartes (48 %) corresponden a pedidos cuyo cliente no existe en Silver.
+
+## 6.5. Respuestas a las preguntas de negocio
+
+**Pregunta 1. Las 5 combinaciones de ciudad y categoría con mayor facturación y su ticket medio** (sin pedidos cancelados):
+
+| # | Ciudad | Categoría | Facturación total | Ticket medio |
+|---:|---|---|---:|---:|
+| 1 | Bilbao | Moda | 33.259,08 € | 1.511,78 € |
+| 2 | Zaragoza | Electrónica | 33.002,19 € | 1.833,46 € |
+| 3 | Barcelona | Electrónica | 32.312,99 € | 1.900,76 € |
+| 4 | Bilbao | Alimentación | 31.508,37 € | 1.658,34 € |
+| 5 | Bilbao | Deportes | 27.769,53 € | 1.388,48 € |
+
+**Pregunta 2. Operador logístico con peor SLA on-time en envíos `DELIVERED`:** el peor es **TransNorte**, con un **57,32 %** de entregas a tiempo y **0,93 días** de retraso medio.
+
+| Transportista | Envíos | % on-time | Retraso medio (días) |
+|---|---:|---:|---:|
+| TransNorte | 82 | 57,32 % | 0,93 |
+| RápidoSur | 62 | 62,90 % | 0,39 |
+| EcoLogix | 56 | 64,29 % | 0,84 |
+| ExpressIberia | 59 | 66,10 % | 0,68 |
+
+**Pregunta 3. Clientes por segmento RFM y LTV acumulado** (129 clientes activos, 637.386,90 € de LTV total):
+
+| Segmento | Clientes | LTV acumulado | % del LTV total |
+|---|---:|---:|---:|
+| Loyal High-Value | 30 | 203.486,27 € | 31,93 % |
+| Champion | 21 | 203.263,76 € | 31,89 % |
+| Regular | 58 | 171.714,47 € | 26,94 % |
+| At Risk / Churn | 20 | 58.922,40 € | 9,24 % |
+
+**Pregunta 4. Porcentaje de pedidos descartados de Bronze a Silver:** de **853** pedidos, pasan **609**; se descartan **244**, el **28,60 %**.
+
+## 6.6. Prueba de ingesta incremental y la cifra de la pregunta 4
+
+Para demostrar la ingesta incremental se copió `raw_orders_shipments.json` como `raw_orders_shipments_2.json` en la landing. El watcher lo detectó y relanzó el pipeline: `bronze_orders_shipments` pasó de **853 a 1.706** filas (Structured Streaming solo leyó el fichero nuevo, y `bronze_customers` se mantuvo en 167), mientras que `silver_orders_shipments` se quedó en **609**, porque la deduplicación por `order_id` elimina las copias. Esto confirma que el pipeline es idempotente ante reenvíos.
+
+Esta prueba tiene un efecto sobre la pregunta 4: con el segundo fichero en la landing, Bronze contiene 1.706 filas y la consulta `queries.py` daría 64,30 % de descarte, pero ese valor refleja el reenvío duplicado y no la calidad de los datos de origen. **La cifra válida de calidad es el 28,60 %**, calculada con una sola entrega de pedidos (853 filas), que es la que usan el notebook y la presentación. El estado final del repositorio se deja sin el fichero `_2` y con los datos regenerados desde cero para que el pipeline y el notebook den el mismo resultado.
+
+## 6.7. Conclusiones de negocio
+
+- **Ventas.** La facturación se concentra en Bilbao, que ocupa 3 de las 5 primeras combinaciones (Moda, Alimentación y Deportes). Electrónica destaca por el ticket medio más alto, con 1.900,76 € en Barcelona y 1.833,46 € en Zaragoza. Conviene reforzar la oferta de Electrónica en esas ciudades y proteger el volumen de Bilbao.
+- **Logística.** Ningún transportista supera el 70 % de entregas a tiempo; la media ponderada de los 259 envíos entregados es de 62,2 %. TransNorte es el peor (57,32 %) y está 8,8 puntos por debajo de ExpressIberia (66,10 %). Procede revisar con TransNorte los plazos prometidos y las penalizaciones del contrato. RápidoSur, aunque es la segunda peor en % on-time, tiene el menor retraso medio (0,39 días), lo que indica que sus incumplimientos son leves.
+- **Clientes.** Champion y Loyal High-Value son 51 clientes (39,5 % de la base) y aportan el 63,82 % del LTV: son el grupo a fidelizar. Los 20 clientes At Risk / Churn (15,5 %) suman 58.922,40 €, un LTV medio de unos 2.946 € por cliente, por lo que una campaña de reactivación tiene un valor claro.
+- **Calidad del dato.** Se descarta el 19,76 % de los clientes y el 28,60 % de los pedidos. La mayor causa en pedidos son las referencias a clientes inexistentes o no válidos (48 % de los descartes), lo que apunta a validar la integridad referencial en origen. Además, 20 pedidos distintos carecen de días reales de entrega y se imputan con los prometidos, lo que favorece ligeramente el cálculo del SLA.
+- **Limitación.** Los datos son sintéticos y generados con una semilla fija; las conclusiones sirven para demostrar el análisis, no para tomar decisiones reales.
+
 # 7. Ejecución del proyecto
 
 Con los servicios Docker iniciados, la ejecución inicial es:
@@ -184,6 +283,17 @@ docker compose logs -f pipeline
 ```
 
 El parámetro `--reset` elimina los directorios de checkpoints y lakehouse para iniciar el procesamiento desde cero. `--generate` crea los ficheros JSON sintéticos. Después se ejecuta el pipeline completo. Para probar la detección de nuevos ficheros, puedes copiar un JSON nuevo a `data/landing`; el watcher detectará el cambio y volverá a lanzar el proceso.
+
+Para ejecutar el notebook del caso práctico, abre JupyterLab en <http://localhost:8888>, entra en `notebooks/`, abre `Caso_Practico_Medallion_Polyglot.ipynb` y selecciona *Kernel > Restart Kernel and Run All Cells*. Antes conviene cerrar otras sesiones de Spark, porque cada aplicación ocupa 2 de los 4 cores del clúster (el notebook usa 2 para Python y 2 para las celdas Scala). El notebook trabaja en `data/polyglot/` y no activa el watcher.
+
+Para dejar el repositorio en su estado inicial (sin el fichero `raw_orders_shipments_2.json` de la prueba incremental):
+
+```bash
+docker compose stop pipeline
+rm -rf data/lakehouse data/checkpoints data/export data/landing/raw_orders_shipments_2.json
+docker compose exec jupyter python -c "import generate; generate.run()"
+docker compose up -d --force-recreate pipeline
+```
 
 Para detener los contenedores:
 
@@ -199,7 +309,7 @@ Las siguientes capturas proceden de la carpeta `evidencias/` del repositorio. Se
 
 ![Estado de los servicios Docker Compose](../evidencias/00_cluster_docker_compose_ps.png)
 
-*Evidencia: estado de los servicios del entorno Docker Compose.*
+*Evidencia: estado de los servicios del entorno Docker Compose (imagen `iberian-spark:latest`, Spark Master, 2 Workers, Jupyter y watcher).*
 
 ![Spark Master y dos Workers](../evidencias/00_spark_master_2_workers.png)
 
@@ -207,7 +317,9 @@ Las siguientes capturas proceden de la carpeta `evidencias/` del repositorio. Se
 
 ![Interfaz de la aplicación Spark](../evidencias/02_spark_ui_aplicacion.png)
 
-*Evidencia: interfaz de la aplicación Spark y sus tareas ejecutadas.*
+*Evidencia: aplicaciones `iberian_medallion` del pipeline completadas, con su duración.*
+
+La pestaña *Executors* con el driver y los 2 executors del notebook se muestra en la sección 6.3.
 
 ## 8.2. Ejecución e ingesta
 
@@ -220,6 +332,8 @@ Las siguientes capturas proceden de la carpeta `evidencias/` del repositorio. Se
 *Evidencia: salida de los registros asociados a la ingesta Bronze.*
 
 ## 8.3. Almacenamiento y consultas
+
+Las capturas de las cuatro consultas SQL proceden de las celdas `%%sql` del notebook ejecutado sobre el clúster.
 
 ![Tablas Delta del Lakehouse](../evidencias/04_lakehouse_tablas_delta.png)
 
